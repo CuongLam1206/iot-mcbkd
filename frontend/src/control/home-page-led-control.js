@@ -18,10 +18,47 @@ class LEDController {
         this._statsPollingInterval = null;
         this.statsBadge = new LEDStatsBadge();
 
+        this.initializeLEDNames();
         this.initializeLEDControls();
         this.loadLEDStatesFromBackend();
         this.startPeriodicStatusCheck();
         this.startStatsPolling();
+    }
+
+    initializeLEDNames() {
+        const nameKey = 'iot-led-display-names-v1';
+        const defaults = { LED1: 'LED 1', LED2: 'LED 2', LED3: 'LED 3', LED4: 'LED 4' };
+        let names = { ...defaults };
+        try {
+            const saved = JSON.parse(localStorage.getItem(nameKey) || '{}');
+            for (const id of Object.keys(defaults)) {
+                if (typeof saved[id] === 'string' && saved[id].trim()) names[id] = saved[id].trim().slice(0, 32);
+            }
+        } catch (_) { /* Storage may be disabled; use default labels. */ }
+
+        document.querySelectorAll('.led-control-grid .sensor-card[class*="led"]').forEach(card => {
+            const id = `LED${this.getLEDNumber(card.className)}`;
+            const label = card.querySelector('.led-name .sensor-name');
+            const button = card.querySelector('.led-rename');
+            if (!label || !button) return;
+            label.textContent = names[id];
+            button.setAttribute('aria-label', `Đổi tên ${names[id]}`);
+            button.title = `Đổi tên ${names[id]}`;
+            button.addEventListener('click', () => {
+                const entered = window.prompt(`Nhập tên hiển thị cho ${id} (tối đa 32 ký tự):`, label.textContent);
+                if (entered === null) return;
+                const next = entered.trim().replace(/\s+/g, ' ').slice(0, 32);
+                if (!next) {
+                    window.alert('Tên LED không được để trống.');
+                    return;
+                }
+                names[id] = next;
+                label.textContent = next;
+                button.setAttribute('aria-label', `Đổi tên ${next}`);
+                button.title = `Đổi tên ${next}`;
+                try { localStorage.setItem(nameKey, JSON.stringify(names)); } catch (_) { /* Keep this edit for this page load. */ }
+            });
+        });
     }
 
     initializeLEDControls() {

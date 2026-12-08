@@ -34,6 +34,12 @@ def create_app():
         body = request.get_json(silent=True) or {}
         message = body.get('message')
         history = body.get('history', [])
+        led_names = body.get('led_names', {})
+        if not isinstance(led_names, dict) or len(led_names) > 4 or any(
+            key not in ('LED1', 'LED2', 'LED3', 'LED4') or not isinstance(value, str)
+            or not value.strip() or len(value) > 32 for key, value in led_names.items()
+        ):
+            return jsonify(status='error', message='led_names must map LED ids to names of at most 32 characters'), 400
         if not isinstance(message, str) or not message.strip() or len(message) > 4000:
             return jsonify(status='error', message='message is required and must be at most 4000 characters'), 400
         if not isinstance(history, list) or len(history) > 20 or any(
@@ -43,7 +49,7 @@ def create_app():
         ):
             return jsonify(status='error', message='history must contain up to 20 text messages'), 400
         try:
-            return jsonify(status='success', **chat_service.chat(message.strip(), history=history))
+            return jsonify(status='success', **chat_service.chat(message.strip(), history=history, led_names=led_names))
         except ChatConfigurationError as exc:
             return jsonify(status='error', message=str(exc), code='chat_not_configured'), 503
         except Exception as exc:

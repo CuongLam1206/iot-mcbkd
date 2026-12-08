@@ -278,9 +278,23 @@ class ChatServiceTests(unittest.TestCase):
         service = ChatService(client=client, database=self.db, led_service=self.led)
         with patch.dict(os.environ, {'MUX_API_KEY': 'test'}, clear=False):
             self.assertIn('chưa xác nhận', service.chat('bật led 1')['message'])
-            self.assertIn('rõ ràng', service.chat('tắt led 1')['message'])
+            self.assertIn('chưa xác nhận', service.chat('tắt led 1')['message'])
             self.assertIn('rõ ràng', service.chat('cho tôi biết trạng thái')['message'])
-        self.led.send_led_command.assert_called_once_with('LED1', 'ON', source='chat')
+        self.assertEqual(self.led.send_led_command.call_count, 2)
+        self.led.send_led_command.assert_any_call('LED1', 'ON', source='chat')
+        self.led.send_led_command.assert_any_call('LED1', 'OFF', source='chat')
+
+    def test_custom_names_and_ambiguous_names(self):
+        self.led.blynk = Mock()
+        self.led.send_led_command.return_value = {'accepted': True, 'history_saved': True}
+        names = {'LED1': 'Đèn phòng khách', 'LED2': 'Đèn bàn'}
+        with patch.dict(os.environ, {'MUX_API_KEY': 'test'}, clear=False):
+            self.assertIn('chưa xác nhận', self.service.chat('BẬT đèn phòng khách!', led_names=names)['message'])
+            self.assertIn('chưa xác nhận', self.service.chat('tắt Đèn bàn', led_names=names)['message'])
+            self.assertIn('bị trùng', self.service.chat('bật Đèn bàn', led_names={'LED1': 'Đèn bàn', 'LED2': 'đèn bàn'})['message'])
+        self.assertEqual(self.led.send_led_command.call_count, 2)
+        self.led.send_led_command.assert_any_call('LED1', 'ON', source='chat')
+        self.led.send_led_command.assert_any_call('LED2', 'OFF', source='chat')
 
     def test_status_uses_current_database_and_led_state(self):
         self.db.collection.find_one.return_value = {'temperature': 24}

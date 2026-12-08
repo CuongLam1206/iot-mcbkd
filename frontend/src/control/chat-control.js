@@ -123,7 +123,12 @@
         status.textContent = 'Đang xử lý...';
         form.dataset.busy = 'true';
         try {
-            const response = await fetch('/api/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ message, history }) });
+            const led_names = {};
+            for (let i = 1; i <= 4; i++) {
+                const label = document.querySelector(`.led-control-grid .led${i} .led-name .sensor-name`);
+                if (label && label.textContent.trim()) led_names[`LED${i}`] = label.textContent.trim();
+            }
+            const response = await fetch('/api/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ message, history, led_names }) });
             const data = await readJson(response, 'Không thể gửi tin nhắn');
             if (!response.ok || data.status !== 'success') throw new Error(data.message || `Không thể gửi tin nhắn (HTTP ${response.status})`);
             if (typeof data.message !== 'string') throw new Error('Phản hồi không có nội dung hợp lệ.');

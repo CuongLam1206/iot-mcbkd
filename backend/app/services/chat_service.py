@@ -216,10 +216,38 @@ class ChatService:
             raise RuntimeError("Mux returned an invalid chat response")
         return choices[0]["message"]
 
-    def chat(self, user_message: str, history=None):
+    def chat(self, user_message: str, history=None, led_names=None):
         api_key = os.getenv("MUX_API_KEY", "").strip()
         if not api_key:
             raise ChatConfigurationError("MUX_API_KEY is not configured")
+        # Resolve explicit commands before invoking the model, using only the
+        # mapping supplied for this request and rejecting ambiguous names.
+        match = re.fullmatch(r'\s*(bật|tắt)\s+(.+?)\s*[.!]?\s*', user_message, re.IGNORECASE)
+        if match:
+            verb, target = match.groups()
+            normalize = lambda value: ' '.join(value.casefold().split())
+            target = normalize(target)
+            mapping = led_names if isinstance(led_names, dict) else {}
+            matches = []
+            for number in range(1, 5):
+                led_id = f'LED{number}'
+                aliases = {f'led{number}', f'led {number}', f'đèn led {number}', f'đèn led{number}'}
+                name = mapping.get(led_id)
+                if isinstance(name, str) and 0 < len(name.strip()) <= 32:
+                    aliases.add(normalize(name))
+                if target in aliases:
+                    matches.append(led_id)
+            if len(matches) > 1:
+                return {'message': 'Tên đèn bị trùng. Hãy đổi tên khác nhau hoặc dùng mã LED 1–4.'}
+            if len(matches) == 1:
+                led_id = matches[0]
+                action = 'ON' if verb.casefold() == 'bật' else 'OFF'
+                try:
+                    result = self.execute_tool('control_relay', {'led_id': led_id, 'action': action})
+                except (ValueError, TypeError, RuntimeError):
+                    return {'message': 'Không thể gửi lệnh điều khiển LED. Hãy kiểm tra chế độ Blynk và thử lại.'}
+                history_note = '' if result.get('history_saved') else ' Không lưu được lịch sử lệnh.'
+                return {'message': f'Blynk đã nhận lệnh {verb.casefold()} {led_id}; chưa xác nhận thiết bị đã đổi trạng thái.{history_note}'}
         base_url = os.getenv("MUX_API_BASE_URL", self.DEFAULT_API_BASE_URL).strip()
         model = os.getenv("MUX_MODEL", self.MODEL).strip()
         messages = list(history or []) + [{"role": "user", "content": user_message}]
