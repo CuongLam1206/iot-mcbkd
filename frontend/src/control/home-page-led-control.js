@@ -88,6 +88,12 @@ class LEDController {
             const result = await SensorDataService.controlLED(ledId, newAction);
 
             if (result.status === "success") {
+                if (result.confirmation === "cloud_only") {
+                    this.ledStates[ledId] = newState;
+                    this.updateLEDUI(toggleElement, statusElement, newState);
+                    statusElement.textContent = `Blynk: ${newAction} (chưa xác nhận thiết bị)`;
+                    return;
+                }
                 console.log(
                     `Lệnh ${ledId} ${
                         newAction === "ON" ? "bật" : "tắt"
@@ -160,9 +166,9 @@ class LEDController {
                 const isPending = pendingCommands[ledId] || false;
                 let isOn = false;
 
-                if (state !== undefined && state !== null) {
+                if (state !== undefined && state !== null && state !== "UNAVAILABLE") {
                     const s = String(state).toUpperCase();
-                    isOn = s === "ON" || s === "1" || s === "TRUE";
+                    isOn = s === "ON" || s === "1" || s === "TRUE" || Number(state) === 1;
                 }
 
                 console.log(
@@ -183,7 +189,13 @@ class LEDController {
                     const toggleSwitch = card.querySelector(".toggle-switch");
                     const statusElement = card.querySelector(".led-status");
                     if (toggleSwitch && statusElement) {
-                        if (isPending) {
+                        if (state == null || state === 'UNAVAILABLE') {
+                            toggleSwitch.classList.remove('active');
+                            statusElement.textContent = '--';
+                        } else if (statusResult.data.confirmation === 'cloud_only') {
+                            this.updateLEDUI(toggleSwitch, statusElement, isOn);
+                            statusElement.textContent = `Blynk: ${isOn ? 'ON' : 'OFF'} (chưa xác nhận thiết bị)`;
+                        } else if (isPending) {
                             this.updateLEDUI(
                                 toggleSwitch,
                                 statusElement,
@@ -416,7 +428,13 @@ class LEDController {
                             if (toggleSwitch && statusElement) {
                                 this.ledStates[ledId] = actualState;
 
-                                if (isPending) {
+                                if (ledStates[ledId] == null || ledStates[ledId] === 'UNAVAILABLE') {
+                                    toggleSwitch.classList.remove('active');
+                                    statusElement.textContent = '--';
+                                } else if (statusResult.data.confirmation === 'cloud_only') {
+                                    this.updateLEDUI(toggleSwitch, statusElement, actualState);
+                                    statusElement.textContent = `Blynk: ${actualState ? 'ON' : 'OFF'} (chưa xác nhận thiết bị)`;
+                                } else if (isPending) {
                                     this.updateLEDUI(
                                         toggleSwitch,
                                         statusElement,

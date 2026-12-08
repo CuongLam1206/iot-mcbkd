@@ -226,7 +226,7 @@ class SensorDataTableController {
                 search_criteria: this.searchCriteria,
             };
 
-            const sampleRate = this.searchTerm ? 1 : 10;
+            const sampleRate = 1;
 
             const response = await SensorDataService.getSensorDataList(
                 "all",
@@ -248,12 +248,35 @@ class SensorDataTableController {
                     response.search
                 );
             } else {
-                console.error("Lỗi khi tải dữ liệu bảng:", response.message);
-                this.table.renderTable([]);
+                const message = response.message || "Không thể tải dữ liệu cảm biến";
+                console.error("Lỗi khi tải dữ liệu bảng:", message);
+                this.table.renderTable([], {
+                    page: this.currentPage,
+                    per_page: this.itemsPerPage,
+                    total_count: 0,
+                    total_pages: 1,
+                    has_prev: false,
+                    has_next: false,
+                }, { field: this.sortField, order: this.sortOrder }, {
+                    term: this.searchTerm,
+                    criteria: this.searchCriteria,
+                });
+                this.table.showMessage(message, "error");
             }
         } catch (error) {
             console.error("Lỗi khi tải dữ liệu bảng:", error);
-            this.table.renderTable([]);
+            this.table.renderTable([], {
+                page: this.currentPage,
+                per_page: this.itemsPerPage,
+                total_count: 0,
+                total_pages: 1,
+                has_prev: false,
+                has_next: false,
+            }, { field: this.sortField, order: this.sortOrder }, {
+                term: this.searchTerm,
+                criteria: this.searchCriteria,
+            });
+            this.table.showMessage(error.message || "Không thể kết nối đến máy chủ hoặc MongoDB", "error");
         } finally {
             if (showLoading) {
                 this.table.hideLoading();
@@ -299,7 +322,7 @@ class SensorDataTableController {
 
                 const response = await SensorDataService.getSensorDataList(
                     "all",
-                    10,
+                    1,
                     crudParams
                 );
 

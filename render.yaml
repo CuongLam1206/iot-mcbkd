@@ -1,0 +1,46 @@
+# Render deployment
+services:
+  - type: web
+    name: iot-monitoring
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120 render_wsgi:app
+    healthCheckPath: /
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AUTH_MODE
+        value: google
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SESSION_REDIS_URL
+        sync: false
+      - key: MONGODB_CONNECTION_STRING
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: iot_database
+      - key: MONGODB_COLLECTION_NAME
+        value: sensor_data
+      - key: CONTROL_MODE
+        value: mqtt
+      - key: MQTT_BROKER_HOST
+        sync: false
+      - key: MQTT_BROKER_PORT
+        value: "8883"
+      - key: MQTT_USERNAME
+        sync: false
+      - key: MQTT_PASSWORD
+        sync: false
+      - key: MQTT_DATA_TOPIC
+        value: esp32/iot/data
+      - key: MQTT_CONTROL_TOPIC
+        value: esp32/iot/control
+      - key: MQTT_ACTION_HISTORY_TOPIC
+        value: esp32/iot/action-history

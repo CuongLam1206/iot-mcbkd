@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Đăng nhập</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; font-family: system-ui, sans-serif; background: #f3f6fb; color: #172033; }
+        main { width: min(100%, 420px); padding: 36px; border-radius: 16px; background: #fff; box-shadow: 0 16px 48px #17203318; text-align: center; }
+        h1 { margin: 0 0 10px; font-size: 1.7rem; }
+        p { color: #566176; line-height: 1.5; }
+        .error { display: none; padding: 12px; border-radius: 8px; background: #fff0ef; color: #a3261c; }
+        .button { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 24px; padding: 13px 18px; border: 1px solid #d5dbe5; border-radius: 8px; color: #172033; text-decoration: none; font-weight: 600; }
+        .button:hover { background: #f7f9fc; }
+        .google { font-weight: 700; font-size: 1.2rem; color: #4285f4; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Đăng nhập hệ thống IoT</h1>
+        <p>Sử dụng tài khoản Google để truy cập hệ thống giám sát.</p>
+        <p class="error" id="login-error" role="alert">Không thể đăng nhập bằng Google. Vui lòng thử lại.</p>
+        <a class="button" href="/auth/login"><span class="google" aria-hidden="true">G</span>Tiếp tục với Google</a>
+    </main>
+    <script>
+        if (new URLSearchParams(window.location.search).has('error')) {
+            document.getElementById('login-error').style.display = 'block';
+        }
+    </script>
+</body>
+</html>

@@ -5,6 +5,8 @@ class HomePageChart {
     }
 
     updateChart(data, sensorType) {
+        const status = document.getElementById("chartStatusMessage");
+        if (status) status.textContent = "";
         console.log("HomePageChart.updateChart called with:", {
             data,
             sensorType,
@@ -75,22 +77,16 @@ class HomePageChart {
         if (sensorType === "all") {
             return {
                 labels,
-                temperature: sortedData.map((item) =>
-                    parseFloat(item.temperature?.toFixed(1) || 0)
-                ),
-                humidity: sortedData.map((item) =>
-                    parseFloat(item.humidity?.toFixed(1) || 0)
-                ),
-                light: sortedData.map((item) =>
-                    parseFloat(item.light?.toFixed(1) || 0)
-                ),
+                temperature: sortedData.map((item) => item.temperature == null ? null : parseFloat(Number(item.temperature).toFixed(1))),
+                humidity: sortedData.map((item) => item.humidity == null ? null : parseFloat(Number(item.humidity).toFixed(1))),
+                light: sortedData.map((item) => item.light == null ? null : parseFloat(Number(item.light).toFixed(1))),
             };
         } else {
             const values = sortedData.map((item) => {
                 const value = item[sensorType];
                 return typeof value === "number"
                     ? parseFloat(value.toFixed(1))
-                    : 0;
+                    : null;
             });
             return { labels, values };
         }
@@ -416,7 +412,7 @@ class HomePageChart {
         }
     }
 
-    showNoDataMessage() {
+    showNoDataMessage(message = "Không có dữ liệu lịch sử cho ngày đã chọn") {
         const ctx = document.getElementById("sensorChart");
         if (!ctx) return;
 
@@ -424,6 +420,9 @@ class HomePageChart {
             this.sensorChart.destroy();
             this.sensorChart = null;
         }
+
+        const status = document.getElementById("chartStatusMessage");
+        if (status) status.textContent = message;
 
         const emptyChartData = {
             labels: [],
@@ -444,13 +443,15 @@ class HomePageChart {
         }
     }
 
-    showError() {
+    showError(message = "Không thể tải dữ liệu biểu đồ") {
         if (this.sensorChart) {
             this.sensorChart.destroy();
             this.sensorChart = null;
         }
         this.currentSensorType = null;
-        console.error("Không thể load dữ liệu biểu đồ");
+        const status = document.getElementById("chartStatusMessage");
+        if (status) status.textContent = message;
+        console.error(message);
     }
 
     destroy() {

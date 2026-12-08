@@ -10,14 +10,20 @@ class SensorCardView {
             ".sensor-card.temperature .sensor-value"
         );
         if (temperatureCard) {
+            if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+                this.temperatureValue = null;
+                temperatureCard.textContent = "--°C";
+                temperatureCard.closest(".sensor-card")?.classList.add("status-unavailable");
+                return;
+            }
             const currentValue = parseFloat(temperatureCard.textContent);
             if (Math.abs(currentValue - value) > 0.1 || isNaN(currentValue)) {
                 this.temperatureValue = value;
                 temperatureCard.style.opacity = "0.7";
                 setTimeout(() => {
+                    if (this.temperatureValue !== value) return;
                     temperatureCard.textContent = `${value.toFixed(1)}°C`;
                     temperatureCard.style.opacity = "1";
-                    this.updateTemperatureStatus(value);
                 }, 100);
             }
         }
@@ -28,14 +34,20 @@ class SensorCardView {
             ".sensor-card.light .sensor-value"
         );
         if (lightCard) {
+            if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+                this.lightValue = null;
+                lightCard.textContent = "--%";
+                lightCard.closest(".sensor-card")?.classList.add("status-unavailable");
+                return;
+            }
             const currentValue = parseFloat(lightCard.textContent);
             if (Math.abs(currentValue - value) > 0.1 || isNaN(currentValue)) {
                 this.lightValue = value;
                 lightCard.style.opacity = "0.7";
                 setTimeout(() => {
+                    if (this.lightValue !== value) return;
                     lightCard.textContent = `${value.toFixed(1)}%`;
                     lightCard.style.opacity = "1";
-                    this.updateLightStatus(value);
                 }, 100);
             }
         }
@@ -46,14 +58,20 @@ class SensorCardView {
             ".sensor-card.humidity .sensor-value"
         );
         if (humidityCard) {
+            if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+                this.humidityValue = null;
+                humidityCard.textContent = "--%";
+                humidityCard.closest(".sensor-card")?.classList.add("status-unavailable");
+                return;
+            }
             const currentValue = parseFloat(humidityCard.textContent);
             if (Math.abs(currentValue - value) > 0.1 || isNaN(currentValue)) {
                 this.humidityValue = value;
                 humidityCard.style.opacity = "0.7";
                 setTimeout(() => {
+                    if (this.humidityValue !== value) return;
                     humidityCard.textContent = `${value.toFixed(1)}%`;
                     humidityCard.style.opacity = "1";
-                    this.updateHumidityStatus(value);
                 }, 100);
             }
         }
@@ -68,7 +86,8 @@ class SensorCardView {
                 "status-normal",
                 "status-warning",
                 "status-danger",
-                "status-error"
+                "status-error",
+                "status-unavailable"
             );
 
             if (statusInfo && statusInfo.color_class) {
@@ -76,6 +95,8 @@ class SensorCardView {
                 console.log(
                     `Temperature: ${value}°C -> ${statusInfo.status} (${statusInfo.color_class})`
                 );
+            } else if (value === null || value === undefined) {
+                temperatureCard.classList.add("status-unavailable");
             } else {
                 if (value < 15) {
                     temperatureCard.classList.add("status-warning");
@@ -96,7 +117,8 @@ class SensorCardView {
                 "status-normal",
                 "status-warning",
                 "status-danger",
-                "status-error"
+                "status-error",
+                "status-unavailable"
             );
 
             if (statusInfo && statusInfo.color_class) {
@@ -104,6 +126,8 @@ class SensorCardView {
                 console.log(
                     `Light: ${value}% -> ${statusInfo.status} (${statusInfo.color_class})`
                 );
+            } else if (value === null || value === undefined) {
+                lightCard.classList.add("status-unavailable");
             } else {
                 if (value < 30) {
                     lightCard.classList.add("status-warning");
@@ -122,7 +146,8 @@ class SensorCardView {
                 "status-normal",
                 "status-warning",
                 "status-danger",
-                "status-error"
+                "status-error",
+                "status-unavailable"
             );
 
             if (statusInfo && statusInfo.color_class) {
@@ -130,6 +155,8 @@ class SensorCardView {
                 console.log(
                     `Humidity: ${value}% -> ${statusInfo.status} (${statusInfo.color_class})`
                 );
+            } else if (value === null || value === undefined) {
+                humidityCard.classList.add("status-unavailable");
             } else {
                 if (value < 30 || value > 80) {
                     humidityCard.classList.add("status-warning");
@@ -172,24 +199,21 @@ class SensorCardView {
     }
 
     updateFromBackendData(data) {
+        for (const field of ["temperature", "humidity", "light"]) {
+            if (data[field] === undefined) data[field] = null;
+        }
         console.log("updateFromBackendData called with:", data);
 
         if (data.sensor_statuses) {
             console.log("Using backend status data:", data.sensor_statuses);
             if (data.temperature !== undefined) {
                 this.updateTemperatureCard(data.temperature);
-                this.updateTemperatureStatus(
-                    data.temperature,
-                    data.sensor_statuses.temperature
-                );
+                this.updateTemperatureStatus(data.temperature, data.sensor_statuses.temperature);
             }
 
             if (data.humidity !== undefined) {
                 this.updateHumidityCard(data.humidity);
-                this.updateHumidityStatus(
-                    data.humidity,
-                    data.sensor_statuses.humidity
-                );
+                this.updateHumidityStatus(data.humidity, data.sensor_statuses.humidity);
             }
 
             if (data.light !== undefined) {

@@ -29,6 +29,11 @@ class SensorCardController {
         try {
             const data = await SensorDataService.getLatestSensorData();
 
+            if (data && data.source === 'blynk') {
+                document.querySelectorAll('.sensor-card.temperature, .sensor-card.humidity, .sensor-card.light').forEach(card => {
+                    card.title = 'Giá trị lưu trên Blynk; thời gian cảm biến cập nhật không xác định';
+                });
+            }
             if (data && Object.keys(data).length > 0) {
                 this.updateSensorCards(data);
                 this.retryCount = 0;
@@ -39,6 +44,8 @@ class SensorCardController {
             }
         } catch (error) {
             console.error("Lỗi khi load dữ liệu cảm biến:", error);
+            this.view.showErrorState();
+            this.lastData = {};
             this.handleError();
         } finally {
             this.isLoading = false;

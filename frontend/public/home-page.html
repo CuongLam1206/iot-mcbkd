@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Trang chủ</title>
     <link rel="stylesheet" href="../src/styles/main.css">
+    <link rel="stylesheet" href="../src/styles/chat.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
@@ -46,12 +47,19 @@
                 </div>
                 <div class="header-right">
                     <div class="profile">
-                        <div class="avatar" onclick="window.location.href='profile.html'">P</div>
+                        <form class="logout-form" action="/auth/logout" method="post">
+                            <button class="logout-button" type="submit" aria-label="Đăng xuất">
+                                <i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                                <span>Đăng xuất</span>
+                            </button>
+                        </form>
+                        <a class="avatar" href="profile.html" aria-label="Mở hồ sơ">P</a>
                     </div>
                 </div>
             </div>
 
             <div class="content">
+                <section id="alertsPanel" class="alerts-panel" aria-label="Cảnh báo trong ứng dụng"><h2>Cảnh báo</h2><div id="alertsList">Đang tải...</div></section>
                 <div class="sensor-grid">
                     <div class="sensor-card temperature">
                         <div class="card-header">
@@ -165,6 +173,7 @@
                         </div>
                         <div class="chart-area">
                             <div class="chart-container-wrapper">
+                                <div id="chartStatusMessage" class="chart-status-message" role="status"></div>
                                 <div class="chart-container">
                                     <canvas id="sensorChart"></canvas>
                                 </div>
@@ -177,9 +186,18 @@
         </div>
     </div>
 
+    <section id="chatPanel" class="chat-panel" aria-label="Trợ lý AI" aria-hidden="true">
+        <div class="chat-panel-header"><h2 id="chatTitle">Trợ lý AI</h2><button id="chatClose" class="chat-close" type="button" aria-label="Đóng chat">×</button></div>
+        <div id="chatMessages" class="chat-messages" aria-live="polite" aria-relevant="additions"></div>
+        <div id="chatStatus" class="chat-status" role="status" aria-live="polite"></div>
+        <form id="chatForm" class="chat-form"><input id="chatInput" maxlength="4000" autocomplete="off" placeholder="Hỏi trạng thái, thống kê hoặc điều khiển LED..." aria-label="Tin nhắn"><button type="submit">Gửi</button></form>
+    </section>
+    <button id="chatLauncher" class="chat-launcher" type="button" aria-controls="chatPanel" aria-expanded="false" aria-label="Mở chat với Trợ lý AI"><i class="fas fa-comment-dots" aria-hidden="true"></i><span>Chat</span></button>
+
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script type="module" src="../src/pages/home-page-loader.js"></script>
+    <script src="../src/control/chat-control.js"></script>
     <script src="../src/control/profile-control.js"></script>
 
 </body>

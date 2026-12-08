@@ -98,12 +98,12 @@ class HomePageChartController {
                 this.updateScrollIndicator(data.length);
                 console.log("Chart updated successfully");
             } else {
-                console.warn("Không có dữ liệu để hiển thị");
-                this.chartView.showNoDataMessage();
+                console.warn("Không có dữ liệu lịch sử để hiển thị");
+                this.chartView.showNoDataMessage("Không có dữ liệu lịch sử cho ngày đã chọn");
             }
         } catch (error) {
             console.error("Lỗi khi load biểu đồ:", error);
-            this.chartView.showError();
+            this.chartView.showError(error.message || "Không thể tải dữ liệu biểu đồ");
         } finally {
             this.isLoading = false;
         }
@@ -129,7 +129,7 @@ class HomePageChartController {
                     this.selectedDate,
                     "all"
                 );
-                const result = await SensorDataService.getSensorDataByDate(
+                const result = await SensorDataService.getChartDataByDate(
                     this.selectedDate,
                     "all"
                 );
@@ -174,7 +174,7 @@ class HomePageChartController {
                     "with limit:",
                     this.dataLimit
                 );
-                const result = await SensorDataService.getSensorDataByDate(
+                const result = await SensorDataService.getChartDataByDate(
                     this.selectedDate,
                     this.dataLimit
                 );

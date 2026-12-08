@@ -142,6 +142,27 @@ LIGHT_NORMAL_MIN=40.0
 LIGHT_NORMAL_MAX=60.0
 ```
 
+#### Optional Blynk mode
+
+MQTT remains the default (`CONTROL_MODE=mqtt`). To use Blynk instead, set `CONTROL_MODE=blynk` in `backend/.env`, keep the Blynk token only in that backend environment, and map each field below to its Blynk datastream virtual pin (for example `V0`). The backend reads the current values through Blynk's External HTTP API, sends LED writes to each configured LED pin, and samples sensor values into MongoDB every `BLYNK_SENSOR_POLL_SECONDS` (default 60) so existing charts/history can use them.
+
+```env
+CONTROL_MODE=blynk
+BLYNK_SERVER=https://blynk.cloud
+BLYNK_AUTH_TOKEN=your_device_auth_token
+BLYNK_TIMEOUT_SECONDS=5
+BLYNK_SENSOR_POLL_SECONDS=60
+BLYNK_TEMPERATURE_PIN=V0
+BLYNK_HUMIDITY_PIN=V1
+BLYNK_LIGHT_PIN=V2
+BLYNK_LED1_PIN=V3
+BLYNK_LED2_PIN=V4
+BLYNK_LED3_PIN=V5
+BLYNK_LED4_PIN=V6
+```
+
+Use the actual virtual pin assignments from your Blynk template; sensor datastreams must return numeric values and LED datastreams must accept `0`/`1`. The web UI obtains current values from Blynk on request; if Blynk is unavailable, the API reports an error instead of presenting cached values as current. A successful LED API write means Blynk accepted the cloud update, not that the physical LED changed; the UI labels this as unconfirmed. Keep the token out of frontend files, browser requests, source control, and logs.
+
 3. **Run backend:**
 
 ```bash

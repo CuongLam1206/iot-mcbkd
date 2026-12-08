@@ -127,6 +127,10 @@ MQTT_DATA_TOPIC=esp32/iot/data
 MQTT_CONTROL_TOPIC=esp32/iot/control
 MQTT_ACTION_HISTORY_TOPIC=esp32/iot/action-history
 
+# Claude chat (tùy chọn)
+ANTHROPIC_API_KEY=your_backend_key_only
+ANTHROPIC_MODEL=claude-opus-5-5
+
 # Cấu Hình API
 API_HOST=0.0.0.0
 API_PORT=5000
@@ -157,6 +161,37 @@ Backend sẽ chạy tại `http://localhost:5000`
 Frontend bao gồm các file tĩnh được phục vụ bởi Flask backend. Không cần dependencies bổ sung.
 
 Frontend được tự động phục vụ bởi Flask backend tại `http://localhost:5000/`
+
+### Triển khai Render và đăng nhập Google
+
+Cấu hình trong [`render.yaml`](render.yaml) chạy Flask, giao diện và bộ nhận MQTT trong **một web service**, một instance và một Gunicorn worker. Không tăng số instance hoặc worker: mỗi bản sao sẽ nhận và ghi dữ liệu trùng. Service ngủ hoặc khởi động lại sẽ ngừng nhận MQTT trong thời gian đó; dùng dịch vụ luôn hoạt động nếu cần thu thập liên tục. Nếu chọn `CONTROL_MODE=blynk`, nhập các biến Blynk trong [`backend/.env.example`](backend/.env.example) thay cho MQTT.
+
+1. Đưa mã nguồn lên repository Git và tạo Blueprint trên Render từ repository đó. Chọn gói phù hợp; Render sẽ đọc `render.yaml`.
+2. Tạo Google OAuth client loại **Web application**, cấu hình màn hình đồng ý và thêm tài khoản thử nghiệm nếu ứng dụng đang ở chế độ Testing. Đăng ký redirect URI chính xác `https://<ten-service>.onrender.com/auth/callback` (hoặc domain riêng HTTPS).
+3. Trong Render, nhập `PUBLIC_ORIGIN` là origin HTTPS chính xác, không có dấu `/` cuối; nhập `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_REDIS_URL`, `MONGODB_CONNECTION_STRING` và thông tin MQTT. `SECRET_KEY` được Render tạo. Không đưa secret vào Git. Redis cần được truy cập từ Render; dùng TLS khi kết nối qua mạng công cộng.
+4. Deploy và mở origin, chọn **Continue with Google**, sau đó thử tải dữ liệu và đăng xuất. Kiểm tra log nếu lỗi. Google xác thực danh tính nhưng cấu hình hiện tại **cho phép mọi tài khoản Google đăng nhập**; không dùng để bảo vệ thiết bị riêng tư cho đến khi bổ sung danh sách tài khoản được phép.
+
+Đây là cấu hình triển khai, không tự tạo tài nguyên Render hoặc Google. Local không dùng Google: đặt `AUTH_MODE=disabled` và `APP_ENV=local`.
+
+### Thử đăng nhập Google trên máy local
+
+1. Trong Google Cloud, tạo OAuth client loại **Web application**, thêm Authorized redirect URI `http://localhost:5000/auth/callback`. Nếu ứng dụng ở chế độ Testing, thêm tài khoản đăng nhập vào **Test users**.
+2. Trong `backend/.env`, đặt các giá trị sau (không đưa file này lên Git):
+
+```env
+AUTH_MODE=google
+APP_ENV=local
+PUBLIC_ORIGIN=http://localhost:5000
+GOOGLE_CLIENT_ID=<client-id>
+GOOGLE_CLIENT_SECRET=<client-secret>
+SECRET_KEY=<chuoi-ngau-nhien-it-nhat-32-ky-tu>
+SESSION_REDIS_URL=
+```
+
+Tạo secret bằng `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Local không có Redis sẽ dùng session cookie có chữ ký; production vẫn yêu cầu Redis và HTTPS. Không chia sẻ cookie hoặc secret.
+
+3. Cài dependencies trong môi trường Python rồi chạy từ thư mục `backend`: `python main.py`. Truy cập **http://localhost:5000/login**, không thay `localhost` bằng địa chỉ khác nếu chưa cập nhật cả `PUBLIC_ORIGIN` và redirect URI. Không mở cổng local ra internet; local chạy HTTP không mã hóa cookie.
+4. Nhấn **Tiếp tục với Google** và kiểm tra đăng nhập, API, đăng xuất. Đây là đăng nhập thật; mọi tài khoản Google được Google chấp nhận đều có thể truy cập, chưa có allowlist.
 
 ### Thiết Lập Phần Cứng
 

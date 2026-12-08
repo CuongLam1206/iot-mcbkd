@@ -1,4 +1,29 @@
-const API_BASE_URL = "http://localhost:5000/api/v1/sensors";
+const API_BASE_URL = (
+    window.__IOT_API_BASE_URL__ || "/api/v1/sensors"
+).replace(/\/$/, "");
+
+
+async function fetchHistory(url) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) {
+            let message = "Không thể tải lịch sử cảm biến";
+            try {
+                const body = await response.json();
+                message = body.message || body.error || message;
+            } catch (_) { /* The server may not return JSON. */ }
+            throw new Error(message);
+        }
+        return await response.json();
+    } catch (error) {
+        if (error.name === "AbortError") throw new Error("Hết thời gian chờ tải lịch sử cảm biến");
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
 
 class SensorDataService {
     static async getLatestSensorData() {
@@ -32,7 +57,7 @@ class SensorDataService {
             if (crudParams.search)
                 url += `&search=${encodeURIComponent(crudParams.search)}`;
             if (crudParams.search_criteria)
-                url += `&search_criteria=${crudParams.search_criteria}`;
+                url += `&search_criteria=${encodeURIComponent(crudParams.search_criteria)}`;
 
             console.log("Final API URL:", url);
             console.log("Search params:", {
@@ -40,11 +65,7 @@ class SensorDataService {
                 search_criteria: crudParams.search_criteria,
             });
 
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            return await response.json();
+            return await fetchHistory(url);
         } catch (error) {
             console.error("Lỗi khi lấy danh sách dữ liệu cảm biến:", error);
             throw error;
@@ -63,24 +84,14 @@ class SensorDataService {
             const url = `${API_BASE_URL}/sensor-data/chart?limit=${limitParam}`;
             console.log("API URL:", url);
 
-            const response = await fetch(url);
-            console.log("API Response status:", response.status);
-
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-
-            const result = await response.json();
-            console.log("API Response data:", result);
-
-            return result;
+            return await fetchHistory(url);
         } catch (error) {
             console.error("Lỗi khi lấy dữ liệu biểu đồ:", error);
             throw error;
         }
     }
 
-    static async getSensorDataByDate(date, limit = "50") {
+    static async getChartDataByDate(date, limit = "50") {
         try {
             let url = `${API_BASE_URL}/sensor-data/chart?date=${date}`;
             if (limit) {
@@ -88,11 +99,7 @@ class SensorDataService {
             }
 
             console.log("API URL for getSensorDataByDate:", url);
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            return await response.json();
+            return await fetchHistory(url);
         } catch (error) {
             console.error("Lỗi khi lấy dữ liệu theo ngày:", error);
             throw error;

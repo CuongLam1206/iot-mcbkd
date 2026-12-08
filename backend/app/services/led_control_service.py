@@ -4,9 +4,13 @@ import threading
 import time
 from datetime import datetime
 from typing import Dict, Optional
-from app.core.config import MQTT_BROKER_HOST, MQTT_BROKER_PORT, MQTT_USERNAME, MQTT_PASSWORD, MQTT_CONTROL_TOPIC, MQTT_ACTION_HISTORY_TOPIC
+from app.core.config import (
+    MQTT_BROKER_HOST, MQTT_BROKER_PORT, MQTT_USERNAME, MQTT_PASSWORD,
+    MQTT_CONTROL_TOPIC, MQTT_ACTION_HISTORY_TOPIC, CONTROL_MODE,
+)
 from app.core.logger_config import logger
 from app.core.database import DatabaseManager
+from app.services.blynk_service import BlynkService, BlynkError
 
 
 class LEDControlService:
@@ -36,7 +40,9 @@ class LEDControlService:
             'LED4': 'OFF'
         }
         self.pending_commands = {}
-        self._setup_persistent_connection()
+        self.blynk = BlynkService() if CONTROL_MODE == 'blynk' else None
+        if self.blynk is None:
+            self._setup_persistent_connection()
 
     def _setup_persistent_connection(self):
         self.client = self._create_client()
@@ -150,7 +156,31 @@ class LEDControlService:
         except Exception as e:
             logger.error(f"LED Control Service: Error handling LED status confirmation: {e}")
 
-    def send_led_command(self, led_id: str, action: str) -> bool:
+    def send_led_command(self, led_id: str, action: str, source: str = 'blynk') -> bool:
+        if led_id not in ('LED1', 'LED2', 'LED3', 'LED4') or action not in ('ON', 'OFF'):
+            raise ValueError('Invalid LED id or action')
+        if source == 'chat' and self.blynk is None:
+            raise ValueError('Chat control requires Blynk mode')
+        if self.blynk is not None:
+            try:
+                self.blynk.send_led_command(led_id, action)
+                saved = self.db_manager.insert_action_history({
+                    'type': 'led_status',
+                    'led': led_id,
+                    'action': f"{led_id}_{action}",
+                    'state': action,
+                    'timestamp': datetime.now(),
+                    'device': led_id,
+                    'description': f"Điều khiển {led_id} {action} qua Blynk",
+                    'source': source,
+                    'confirmation': 'cloud_only'
+                })
+                if source == 'chat':
+                    return {'accepted': True, 'confirmation': 'cloud_only', 'history_saved': bool(saved)}
+                return True
+            except (BlynkError, ValueError) as e:
+                logger.error("Blynk LED update failed: %s", e)
+                return False
         try:
             if not self.is_connected:
                 logger.warning("LED Control Service: Not connected, scheduling background reconnect and returning False")
@@ -181,6 +211,9 @@ class LEDControlService:
             return False
 
     def get_led_status(self, led_id: str = None) -> Dict:
+        if self.blynk is not None:
+            states = self.blynk.get_led_status()
+            return {led_id: states.get(led_id)} if led_id else states
         if led_id:
             return {led_id: self.led_states.get(led_id, 'OFF')}
         return self.led_states.copy()

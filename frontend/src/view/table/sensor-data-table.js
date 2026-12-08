@@ -44,6 +44,14 @@ class SensorDataTable {
         this.updateSortHeaders();
     }
 
+    showMessage(message, type = "info") {
+        if (!this.tableBody) return;
+        const safeMessage = String(message).replace(/[&<>"']/g, (char) => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        }[char]));
+        this.tableBody.innerHTML = `<tr><td colspan="5" class="no-data ${type}">${safeMessage}</td></tr>`;
+    }
+
     renderTableBody() {
         if (!this.tableBody) {
             console.error("Table body element not found!");
@@ -66,9 +74,11 @@ class SensorDataTable {
         this.tableBody.innerHTML = this.currentData
             .map((item, index) => {
                 const timestamp = this.formatDateTime(item.timestamp);
-                const temperature = item.temperature?.toFixed(1) || "N/A";
-                const light = item.light?.toFixed(1) || "N/A";
-                const humidity = item.humidity?.toFixed(1) || "N/A";
+                const formatValue = (value, unit) =>
+                    typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)}${unit}` : "--";
+                const temperature = formatValue(item.temperature, "°C");
+                const light = formatValue(item.light, "%");
+                const humidity = formatValue(item.humidity, "%");
 
                 let stt = index + 1;
                 if (
@@ -86,9 +96,9 @@ class SensorDataTable {
                 return `
                     <tr>
                         <td>${stt}</td>
-                        <td>${temperature}°C</td>
-                        <td>${light}%</td>
-                        <td>${humidity}%</td>
+                        <td>${temperature}</td>
+                        <td>${light}</td>
+                        <td>${humidity}</td>
                         <td>${timestamp}</td>
                     </tr>
                 `;
@@ -147,6 +157,11 @@ class SensorDataTable {
 
         this.pageNumbers.innerHTML = "";
 
+        const prevBtn = document.getElementById("prevPage");
+        const nextBtn = document.getElementById("nextPage");
+        if (prevBtn) prevBtn.disabled = !has_prev;
+        if (nextBtn) nextBtn.disabled = !has_next;
+
         if (total_pages <= 1) return;
 
         let startPage = Math.max(1, page - 2);
@@ -178,15 +193,6 @@ class SensorDataTable {
             );
         }
 
-        const prevBtn = document.getElementById("prevPage");
-        const nextBtn = document.getElementById("nextPage");
-
-        if (prevBtn) {
-            prevBtn.disabled = !has_prev;
-        }
-        if (nextBtn) {
-            nextBtn.disabled = !has_next;
-        }
     }
 
     createPageButton(pageNum, text, isDisabled = false, isActive = false) {

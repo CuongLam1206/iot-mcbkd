@@ -39,6 +39,11 @@ class DatabaseManager:
 
         except Exception as e:
             logger.error(f"MongoDB connection failed: {e}")
+            if self.mongo_client:
+                self.mongo_client.close()
+            self.mongo_client = None
+            self.db = None
+            self.collection = None
             return False
 
     def insert_sensor_data(self, sensor_data: Dict[str, Any]) -> Optional[str]:

@@ -21,8 +21,109 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 'app'))
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    from app.auth import init_auth
+    init_auth(app)
+    from app.services.chat_service import ChatConfigurationError, ChatService
+    from app.api.v1.sensors import db as sensor_db, led_service
+    chat_service = ChatService(database=sensor_db, led_service=led_service)
+    app.extensions['chat_service'] = chat_service
 
-    CORS(app, origins=["*"], methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"])
+    @app.route('/api/v1/chat', methods=['POST'])
+    def chat_endpoint():
+        from flask import jsonify, request
+        body = request.get_json(silent=True) or {}
+        message = body.get('message')
+        history = body.get('history', [])
+        if not isinstance(message, str) or not message.strip() or len(message) > 4000:
+            return jsonify(status='error', message='message is required and must be at most 4000 characters'), 400
+        if not isinstance(history, list) or len(history) > 20 or any(
+            not isinstance(item, dict) or item.get('role') not in ('user', 'assistant')
+            or set(item) != {'role', 'content'} or not isinstance(item.get('content'), str)
+            or len(item['content']) > 4000 for item in history
+        ):
+            return jsonify(status='error', message='history must contain up to 20 text messages'), 400
+        try:
+            return jsonify(status='success', **chat_service.chat(message.strip(), history=history))
+        except ChatConfigurationError as exc:
+            return jsonify(status='error', message=str(exc), code='chat_not_configured'), 503
+        except Exception as exc:
+            logger.exception('Chat request failed')
+            return jsonify(status='error', message='Chat service unavailable'), 502
+
+    @app.route('/api/v1/alerts', methods=['GET'])
+    def alerts_endpoint():
+        from flask import jsonify
+        try:
+            from app.services.status_service import StatusService
+            latest = chat_service._latest()
+            if not latest:
+                return jsonify(status='error', message='Sensor values unavailable'), 503
+            statuses = StatusService.get_sensor_statuses(latest.get('temperature'), latest.get('humidity'), latest.get('light'))
+            alerts = [dict(sensor=key, **value) for key, value in statuses.items() if value.get('status') in ('cảnh báo', 'nguy hiểm', 'lỗi')]
+            return jsonify(status='success', alerts=alerts, timestamp=latest.get('timestamp').isoformat() if hasattr(latest.get('timestamp'), 'isoformat') else latest.get('timestamp'))
+        except Exception:
+            logger.exception('Alerts request failed')
+            return jsonify(status='error', message='Alerts unavailable'), 503
+
+    from app.core.config import CONTROL_MODE
+    if CONTROL_MODE not in ('mqtt', 'blynk'):
+        raise ValueError('CONTROL_MODE must be mqtt or blynk')
+    if CONTROL_MODE == 'blynk':
+        from flask import request, jsonify
+        from app.services.blynk_service import BlynkService, BlynkError
+        from app.services.status_service import StatusService
+        blynk = BlynkService()
+        app.extensions['blynk'] = blynk
+
+        @app.before_request
+        def blynk_routes():
+            path = request.path
+            prefix = '/api/v1/sensors/'
+            if not path.startswith(prefix):
+                return None
+            route = path[len(prefix):]
+            if route not in ('sensor-data', 'led-control', 'led-status', 'home-data'):
+                return None
+            if route == 'sensor-data' and request.method != 'GET':
+                return None
+            try:
+                if route in ('sensor-data', 'home-data') and request.method == 'GET':
+                    data = blynk.get_sensor_data()
+                    statuses = StatusService.get_sensor_statuses(data.get('temperature'), data.get('humidity'), data.get('light'))
+                    status, color = StatusService.get_overall_status(statuses)
+                    data.update(sensor_statuses=statuses, overall_status={'status': status, 'color_class': color},
+                                status='partial' if any(data.get(field) is None for field in blynk.SENSOR_FIELDS) else 'success',
+                                source='blynk', freshness='cloud_value_timestamp_unknown')
+                    if route == 'home-data':
+                        data['led_status'] = blynk.get_led_status()
+                        return jsonify(status='success', data=data)
+                    return jsonify(data)
+                if route == 'led-status' and request.method == 'GET':
+                    states = blynk.get_led_status()
+                    return jsonify(status='success', data={'led_states': states,
+                        'pending_commands': {}, 'source': 'blynk', 'confirmation': 'cloud_only'})
+                if route == 'led-control' and request.method == 'POST':
+                    body = request.get_json(silent=True) or {}
+                    if body.get('led_id') not in blynk.LED_IDS or body.get('action') not in ('ON', 'OFF'):
+                        return jsonify(status='error', message='Invalid LED id or action'), 400
+                    result = blynk.send_led_command(body['led_id'], body['action'])
+                    from app.api.v1.sensors import db as sensor_database
+                    saved = sensor_database.insert_action_history({
+                        'type': 'led_status', 'led': body['led_id'],
+                        'action': f"{body['led_id']}_{body['action']}",
+                        'state': body['action'], 'device': body['led_id'],
+                        'description': 'Lệnh Blynk đã được chấp nhận, chưa xác nhận thiết bị',
+                        'source': 'blynk', 'confirmation': 'cloud_only'
+                    })
+                    result['history_saved'] = bool(saved)
+                    result['confirmation'] = 'cloud_only'
+                    return jsonify(result)
+            except BlynkError as exc:
+                return jsonify(status='error', message=str(exc)), 502
+            return None
+
+    CORS(app, origins=[os.getenv('PUBLIC_ORIGIN', 'http://localhost:5000')],
+         supports_credentials=True, methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'])
 
     api = Api(
         app,
@@ -36,8 +137,8 @@ def create_app():
     sensors_ns = api.namespace('sensors', description='API quản lý dữ liệu cảm biến và điều khiển LED')
 
     sensor_data_model = api.model('SensorData', {
-        'temperature': fields.Float(required=True, description='Nhiệt độ (Celsius)', example=25.5),
-        'humidity': fields.Float(required=True, description='Độ ẩm (%)', example=60.2),
+        'temperature': fields.Float(required=False, description='Nhiệt độ (Celsius)', example=25.5),
+        'humidity': fields.Float(required=False, description='Độ ẩm (%)', example=60.2),
         'light': fields.Float(required=True, description='Ánh sáng (%)', example=45.8),
         'timestamp': fields.DateTime(description='Thời gian (ISO 8601)', example='2024-01-15T10:30:00+07:00')
     })
@@ -83,17 +184,16 @@ def create_app():
                     if 'timestamp' in doc and hasattr(doc['timestamp'], 'isoformat'):
                         doc['timestamp'] = doc['timestamp'].isoformat()
 
-                    if 'temperature' in doc and 'humidity' in doc and 'light' in doc:
-                        sensor_statuses = StatusService.get_sensor_statuses(
-                            doc['temperature'], doc['humidity'], doc['light']
-                        )
-                        doc['sensor_statuses'] = sensor_statuses
+                    sensor_statuses = StatusService.get_sensor_statuses(
+                        doc.get('temperature'), doc.get('humidity'), doc.get('light')
+                    )
+                    doc['sensor_statuses'] = sensor_statuses
 
-                        overall_status, overall_color = StatusService.get_overall_status(sensor_statuses)
-                        doc['overall_status'] = {
-                            'status': overall_status,
-                            'color_class': overall_color
-                        }
+                    overall_status, overall_color = StatusService.get_overall_status(sensor_statuses)
+                    doc['overall_status'] = {
+                        'status': overall_status,
+                        'color_class': overall_color
+                    }
 
                     return doc
                 else:
@@ -132,9 +232,9 @@ def create_app():
                 from app.core.database import DatabaseManager
                 import re
 
-                page = int(request.args.get('page', 1))
-                per_page = int(request.args.get('per_page', 10))
-                limit = request.args.get('limit', '10')
+                page = max(1, int(request.args.get('page', 1)))
+                per_page = min(100, max(1, int(request.args.get('per_page', 10))))
+                limit = request.args.get('limit', 'all')
                 search_term = request.args.get('search', '')
                 search_criteria = request.args.get('search_criteria', 'all')
                 sort_field = request.args.get('sort_field', 'timestamp')
@@ -148,6 +248,12 @@ def create_app():
                     sample = 1
 
                 db = DatabaseManager()
+                if not db.is_connected():
+                    return {
+                        "status": "error",
+                        "data": [],
+                        "message": "Không thể kết nối MongoDB; dữ liệu lịch sử chưa khả dụng"
+                    }, 503
 
                 if search_term:
                     if search_criteria == 'time':
@@ -165,21 +271,8 @@ def create_app():
                     else:
                         criteria = {'text_search': search_term}
                         data = db.search_by_multiple_criteria(criteria)
-
-                    if sample and sample > 1:
-                        data = data[::sample]
                 else:
-                    if limit == 'all':
-                        data = db.get_recent_data(limit=None)
-                    else:
-                        try:
-                            limit_int = int(limit)
-                            data = db.get_recent_data(limit=limit_int)
-                        except ValueError:
-                            data = db.get_recent_data(limit=10)
-
-                if sample and sample > 1:
-                    data = data[::sample]
+                    data = db.get_recent_data(limit=None)
 
                 if sort_field in ['temperature', 'humidity', 'light']:
                     reverse = sort_order == 'desc'
@@ -209,6 +302,13 @@ def create_app():
                         else:
                             return datetime.min
                     data.sort(key=get_timestamp_for_sort, reverse=reverse)
+
+                data = data[::sample]
+                if limit != 'all':
+                    try:
+                        data = data[:max(0, int(limit))]
+                    except ValueError:
+                        data = data[:10]
 
                 def serialize_document(doc):
                     serialized = {}
@@ -486,6 +586,8 @@ def create_app():
                         limit = 50
 
                 db = DatabaseManager()
+                if not db.is_connected():
+                    return {"error": "Không thể kết nối MongoDB; dữ liệu biểu đồ chưa khả dụng"}, 503
                 vn_tz = get_vietnam_timezone()
                 end_time = datetime.now(vn_tz)
 
@@ -739,6 +841,10 @@ def create_app():
 
     app.register_blueprint(api_bp)
 
+    @app.route('/login')
+    def serve_login():
+        return send_from_directory('../frontend/public', 'login.html')
+
     @app.route('/')
     def serve_frontend():
         return send_from_directory('../frontend/public', 'home-page.html')
@@ -775,8 +881,15 @@ def main():
         is_main_process = (os.environ.get('WERKZEUG_RUN_MAIN') == 'true')
 
     if is_main_process:
-        mqtt_thread = threading.Thread(target=start_mqtt_receiver, daemon=True)
-        mqtt_thread.start()
+        from app.core.config import CONTROL_MODE, BLYNK_SENSOR_POLL_SECONDS
+        if CONTROL_MODE == 'blynk':
+            from app.services.blynk_service import BlynkSensorPoller
+            from app.api.v1.sensors import db as sensor_database
+            poller = BlynkSensorPoller(app.extensions['blynk'], BLYNK_SENSOR_POLL_SECONDS, lambda: sensor_database)
+            poller.start()
+        else:
+            mqtt_thread = threading.Thread(target=start_mqtt_receiver, daemon=True)
+            mqtt_thread.start()
 
     app.run(host="0.0.0.0", port=5000, debug=debug_mode)
 

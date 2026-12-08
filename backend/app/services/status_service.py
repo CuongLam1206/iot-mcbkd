@@ -75,28 +75,19 @@ class StatusService:
             return "lỗi", "status-error"
 
     @classmethod
-    def get_sensor_statuses(cls, temperature: float, humidity: float, light: float) -> Dict[str, Any]:
-        temp_status, temp_color = cls.get_temperature_status(temperature)
-        hum_status, hum_color = cls.get_humidity_status(humidity)
-        light_status, light_color = cls.get_light_status(light)
-
-        return {
-            "temperature": {
-                "status": temp_status,
-                "color_class": temp_color,
-                "value": temperature
-            },
-            "humidity": {
-                "status": hum_status,
-                "color_class": hum_color,
-                "value": humidity
-            },
-            "light": {
-                "status": light_status,
-                "color_class": light_color,
-                "value": light
-            }
-        }
+    def get_sensor_statuses(cls, temperature: float = None, humidity: float = None, light: float = None) -> Dict[str, Any]:
+        statuses = {}
+        for key, value, status_fn in (
+            ("temperature", temperature, cls.get_temperature_status),
+            ("humidity", humidity, cls.get_humidity_status),
+            ("light", light, cls.get_light_status),
+        ):
+            if value is None:
+                statuses[key] = {"status": "unavailable", "color_class": "status-unavailable", "value": None}
+            else:
+                status, color = status_fn(value)
+                statuses[key] = {"status": status, "color_class": color, "value": value}
+        return statuses
 
     @staticmethod
     def get_overall_status(sensor_statuses: Dict[str, Any]) -> Tuple[str, str]:
@@ -106,5 +97,9 @@ class StatusService:
             return "nguy hiểm", "status-danger"
         elif "cảnh báo" in statuses:
             return "cảnh báo", "status-warning"
+        elif "lỗi" in statuses:
+            return "lỗi", "status-error"
+        elif "unavailable" in statuses:
+            return "unavailable", "status-unavailable"
         else:
             return "bình thường", "status-normal"
