@@ -240,6 +240,48 @@ class ChatServiceTests(unittest.TestCase):
             self.service.execute_tool('control_relay', {'led_id': 'LED2', 'action': 'OFF'})
         self.led.send_led_command.assert_not_called()
 
+    def test_relay_tool_controls_led_with_explicit_command(self):
+        self.led.blynk = Mock()
+        self.led.send_led_command.return_value = {'accepted': True, 'confirmation': 'cloud_only', 'history_saved': True}
+        result = self.service.execute_tool('control_relay', {'led_id': 'LED2', 'action': 'ON'})
+        self.assertEqual(result['accepted'], True)
+        self.led.send_led_command.assert_called_once_with('LED2', 'ON', source='chat')
+
+    def test_relay_tool_rejects_invalid_command(self):
+        self.led.blynk = Mock()
+        for args in ({'led_id': 'LED9', 'action': 'ON'},
+                     {'led_id': 'LED1', 'action': 'TOGGLE'},
+                     {'led_id': 'LED1'},
+                     {'led_id': 'LED1', 'action': 'ON', 'pin': 'V8'}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.service.execute_tool('control_relay', args)
+        self.led.send_led_command.assert_not_called()
+
+    def test_relay_off_and_rejected_command(self):
+        self.led.blynk = Mock()
+        self.led.send_led_command.return_value = {'accepted': True, 'confirmation': 'cloud_only', 'history_saved': False}
+        result = self.service.execute_tool('control_relay', {'led_id': 'LED4', 'action': 'OFF'})
+        self.assertFalse(result['history_saved'])
+        self.led.send_led_command.assert_called_once_with('LED4', 'OFF', source='chat')
+        self.led.send_led_command.return_value = False
+        with self.assertRaisesRegex(RuntimeError, 'not accepted'):
+            self.service.execute_tool('control_relay', {'led_id': 'LED4', 'action': 'OFF'})
+
+    def test_chat_executes_only_matching_explicit_led_command(self):
+        client = Mock()
+        client.post.return_value = FakeResponse({'choices': [{'message': {
+            'content': None, 'tool_calls': [{'id': 'x', 'type': 'function', 'function': {
+                'name': 'control_relay', 'arguments': '{"led_id":"LED1","action":"ON"}'}}]
+        }}]})
+        self.led.blynk = Mock()
+        self.led.send_led_command.return_value = {'accepted': True, 'confirmation': 'cloud_only', 'history_saved': True}
+        service = ChatService(client=client, database=self.db, led_service=self.led)
+        with patch.dict(os.environ, {'MUX_API_KEY': 'test'}, clear=False):
+            self.assertIn('chưa xác nhận', service.chat('bật led 1')['message'])
+            self.assertIn('rõ ràng', service.chat('tắt led 1')['message'])
+            self.assertIn('rõ ràng', service.chat('cho tôi biết trạng thái')['message'])
+        self.led.send_led_command.assert_called_once_with('LED1', 'ON', source='chat')
+
     def test_status_uses_current_database_and_led_state(self):
         self.db.collection.find_one.return_value = {'temperature': 24}
         self.led.get_led_status.return_value = {'LED1': 'ON'}

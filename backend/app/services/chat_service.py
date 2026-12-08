@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 from datetime import datetime, timedelta
 from typing import Callable
 
@@ -40,6 +41,7 @@ class ChatService:
     @staticmethod
     def tools():
         return [
+            {"type": "function", "function": {"name": "control_relay", "description": "Control one LED relay when the user explicitly asks to turn a specific LED on or off. Do not call this for vague or unrelated requests.", "parameters": {"type": "object", "properties": {"led_id": {"type": "string", "enum": ["LED1", "LED2", "LED3", "LED4"]}, "action": {"type": "string", "enum": ["ON", "OFF"]}}, "required": ["led_id", "action"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_current_status", "description": "Read current sensors and LED states.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_sensor_stats", "description": "Get sensor statistics for today, 7d, 30d, or a custom VN date range.", "parameters": {"type": "object", "properties": {"period": {"type": "string", "enum": ["today", "7d", "30d", "custom"]}, "start": {"type": ["string", "null"]}, "end": {"type": ["string", "null"]}}, "required": ["period", "start", "end"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_alerts", "description": "Get current sensor threshold alerts.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
@@ -92,7 +94,14 @@ class ChatService:
         if name == 'get_sensor_stats' and (set(args) != {'period', 'start', 'end'} or (args.get('period') != 'custom' and (args.get('start') is not None or args.get('end') is not None))):
             raise ValueError('invalid statistics arguments')
         if name == 'control_relay':
-            raise ValueError('relay control is disabled for chat')
+            if getattr(self.led_service, 'blynk', None) is None:
+                raise ValueError('Chat control requires Blynk mode')
+            if set(args) != {'led_id', 'action'} or args['led_id'] not in ('LED1', 'LED2', 'LED3', 'LED4') or args['action'] not in ('ON', 'OFF'):
+                raise ValueError('invalid LED command')
+            result = self.led_service.send_led_command(args['led_id'], args['action'], source='chat')
+            if not isinstance(result, dict) or result.get('accepted') is not True:
+                raise RuntimeError('LED command was not accepted')
+            return result
         if name == "get_current_status":
             latest = self._latest()
             return {"sensors": latest, "led_states": self.led_service.get_led_status()}
@@ -242,6 +251,33 @@ class ChatService:
                 raise RuntimeError("chat tool loop limit reached")
             if any(not isinstance(call, dict) or not isinstance(call.get("id"), str) or not call["id"] or call.get("type") != "function" or not isinstance(call.get("function"), dict) for call in calls):
                 raise RuntimeError("Mux returned an invalid tool response")
+            # Device control is only allowed for a single explicit tool call; do not
+            # let a model request drive a sequence of physical side effects.
+            control_calls = [call for call in calls if call['function'].get('name') == 'control_relay']
+            if control_calls:
+                if turn != 0:
+                    return {"message": "Vui lòng gửi lại lệnh điều khiển LED trực tiếp."}
+                if len(calls) != 1:
+                    return {"message": "Vui lòng yêu cầu bật hoặc tắt từng đèn một."}
+                try:
+                    raw_args = control_calls[0]['function'].get('arguments')
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                    # Never trust chat history or model output as authorization for a physical command.
+                    if not isinstance(args, dict):
+                        raise ValueError('invalid command')
+                    led_id, action = args.get('led_id'), args.get('action')
+                    verb = 'bật' if action == 'ON' else 'tắt' if action == 'OFF' else None
+                    if not verb or led_id not in ('LED1', 'LED2', 'LED3', 'LED4'):
+                        raise ValueError('invalid command')
+                    explicit = re.fullmatch(rf'\s*{verb}\s+(?:đèn\s+)?led\s*{led_id[-1]}\s*[.!]?\s*', user_message, re.IGNORECASE)
+                    if not explicit:
+                        return {"message": "Để điều khiển, hãy gửi lệnh rõ ràng như ‘bật LED 1’ hoặc ‘tắt LED 2’."}
+                    result = self.execute_tool('control_relay', args)
+                except (ValueError, TypeError, RuntimeError):
+                    return {"message": "Không thể gửi lệnh điều khiển LED. Hãy kiểm tra chế độ Blynk và thử lại."}
+                verb = 'bật' if args['action'] == 'ON' else 'tắt'
+                history_note = '' if result.get('history_saved') else ' Không lưu được lịch sử lệnh.'
+                return {"message": f"Blynk đã nhận lệnh {verb} {args['led_id']}; chưa xác nhận thiết bị đã đổi trạng thái.{history_note}"}
             messages.append({"role": "assistant", "content": content, "tool_calls": calls})
             for call in calls:
                 try:
